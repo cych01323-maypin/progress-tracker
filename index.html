@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>論文與學習進度光譜</title>
+<meta name="claude:search" content="A progress tracker with switchable boards: one for advising graduate theses (a row per student, a column per milestone) and one for tracking your own courses (a row per subject, a column per assignment or exam), colored as a red-to-violet spectrum. Click a cell to log submissions, revisions and completions; a queue lists the items waiting longest. Works like a milestone grid or Gantt-style board and exports to Excel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script id="data" type="application/json">null</script>
+<style>
+/* VOICE: calm, precise advisor's and learner's ledger
+   IDEA: a lab spectrum strip — every milestone is one band of light
+   PICTURE: the student × milestone grid itself, top of page
+   COLOUR+TYPE: white/ink ground; spectrum hues only for milestones; blue = awaiting me, orange = awaiting student; Noto Sans TC
+   LAYOUT: header + stats, review queue, full-width scrolling grid, legend */
+:root{color-scheme:light dark;--bg:light-dark(#f7f8fb,#101217);--card:light-dark(#fff,#191c23);--ink:light-dark(#15171c,#e9ebf1);--mut:light-dark(#6a7080,#9aa1b1);--line:light-dark(#e2e5ec,#2a2e38);--gray:light-dark(#eff1f5,#22262f);--blue:#1f6fe0;--org:#e07a12;--red:#d63b3b;--yel:#d9a200;--grn:#16a370}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.band{padding:clamp(18px,3vw,36px) max(3vw,14px)}
+.mut{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.spec{height:6px;width:220px;border-radius:3px;background:linear-gradient(90deg,hsl(0 80% 55%),hsl(40 90% 55%),hsl(90 70% 50%),hsl(160 70% 45%),hsl(210 80% 55%),hsl(275 70% 60%))}
+.top{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:flex-end;justify-content:space-between;margin-top:14px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:900;text-wrap:balance}
+#sub{margin:6px 0 0}
+.stats{display:flex;gap:26px;align-items:flex-end;flex-wrap:wrap}
+.stat small{display:block;color:var(--mut);font-size:13px}.stat b{font-size:30px;line-height:1;font-variant-numeric:tabular-nums}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:15px;font-weight:500}
+.btn.pri,.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.add{background:var(--grn);border-color:var(--grn);color:#fff;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:20px}
+.bar form,.bar .r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar input,.bar select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px;font-size:16px}
+#an{width:150px}#ay{width:120px}
+.seg button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:light-dark(#eaf2ff,#16243b);font-weight:700}
+.sync{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:99px;font-size:14px;font-weight:700;border:1px solid;white-space:nowrap;--c:var(--mut);color:var(--c);border-color:color-mix(in srgb,var(--c) 40%,transparent);background:color-mix(in srgb,var(--c) 10%,transparent)}
+.sync i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.sync[data-st=ok]{--c:var(--grn)}.sync[data-st=busy]{--c:var(--org)}.sync[data-st=local]{--c:var(--red)}
+.sync[data-st=busy] i{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px;border-bottom:1px solid var(--line)}
+.tabs button{min-height:44px;padding:0 16px;border:0;border-bottom:3px solid transparent;background:none;font-size:16px;color:var(--mut);font-weight:500}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--blue);font-weight:700}
+.tabs .nb{color:var(--blue)}
+</style>
+<header class="band" style="padding-bottom:8px">
+  <div class="spec"></div>
+  <div class="top">
+    <div><h1 id="h1">論文與學習進度光譜</h1><p id="sub" class="mut">點擊格子管理繳交與進度</p></div>
+    <div class="stats">
+      <span id="saveSt" class="sync" data-st="wait" role="status"><i></i><span id="saveTx">檢查同步中…</span></span>
+      <div class="stat"><small>追蹤中</small><b id="nAct">0</b></div>
+      <div class="stat"><small>平均進度</small><b id="nAvg">—</b></div>
+      <button class="btn pri" id="xls">匯出 Excel</button>
+      <button class="btn" id="set">看板設定</button>
+      <button class="btn" id="undo" disabled>復原</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="看板"></nav>
+  <div class="bar">
+    <form id="addf">
+      <input id="an" placeholder="學生姓名" aria-label="學生姓名">
+      <input id="ay" placeholder="入學年(如115)" aria-label="入學學年">
+      <select id="ag" aria-label="組別"></select>
+      <select id="at" aria-label="身分"></select>
+      <button class="btn add" id="addb">＋ 新增學生</button>
+    </form>
+    <div class="r"><span class="mut" style="font-size:14px">排序：</span><span class="seg" style="display:flex;gap:6px"><button class="btn" data-sort="new" aria-pressed="true">新加入在前</button><button class="btn" data-sort="prog" aria-pressed="false">進度</button></span></div>
+  </div>
+</header>
+
+<style>
+.queue{margin:0 max(3vw,14px);background:light-dark(#f1f6ff,#141c2b);border:1px solid light-dark(#cfe0fb,#22344f);border-radius:16px;padding:14px 16px}
+.queue h2{font-size:17px;margin:0 0 10px;display:flex;align-items:center;gap:8px;color:var(--blue)}
+.pill{background:var(--blue);color:#fff;border-radius:99px;padding:0 10px;font-size:14px}
+#queue{display:flex;flex-wrap:wrap;gap:8px;max-height:132px;overflow:auto}
+.chip{min-height:40px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:4px 14px;font-size:15px;white-space:nowrap}
+.chip em{font-style:normal;font-weight:700;color:var(--org);margin-left:6px}.chip em.hot{color:var(--red)}
+.empty{color:var(--mut);margin:0}
+.demo{font-size:13px;color:var(--mut);margin:10px max(3vw,14px) 0}
+</style>
+<section class="queue" aria-label="待處理"><h2><span id="qt">待我審閱</span> <span class="pill" id="qn">0</span></h2><div id="queue"></div></section>
+
+<style>
+.gw{margin:12px max(3vw,14px) 0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:auto;max-height:calc(100vh - 90px)}
+table{border-collapse:separate;border-spacing:6px}
+thead th{position:sticky;top:0;background:var(--card);z-index:2;vertical-align:bottom;padding:8px 0 6px;font-weight:500}
+.vt{writing-mode:vertical-rl;display:block;margin:0 auto;max-height:150px;font-size:14px;letter-spacing:.05em;white-space:nowrap}
+thead i{display:block;width:40px;height:4px;border-radius:2px;margin:10px auto 4px;background:hsl(var(--h) 80% 55%)}
+thead small{display:block;text-align:center;color:var(--mut);font-size:13px}
+.corner,.who{position:sticky;left:0;background:var(--card);text-align:left}
+.corner{z-index:3;color:var(--mut);font-size:14px;vertical-align:bottom;padding-left:10px!important}
+.who{z-index:1;width:230px;min-width:230px;padding:8px 10px;font-weight:400;border-left:4px solid transparent;border-bottom:1px solid var(--line)}
+tr.over .who{border-left-color:var(--red)}tr.last .who{border-left-color:var(--yel)}tr.done .who{border-left-color:var(--grn)}
+.nm{font-weight:700;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.meta{font-size:14px;color:var(--mut)}.meta b{color:var(--blue)}
+.tag{font-size:12px;border-radius:6px;padding:1px 8px;color:#fff;font-weight:700}.tag.over{background:var(--red)}.tag.last{background:var(--yel)}.tag.done{background:var(--grn)}
+.pb{height:5px;background:var(--gray);border-radius:3px;margin-top:6px;overflow:hidden}.pb span{display:block;height:100%;background:linear-gradient(90deg,hsl(0 80% 55%),hsl(60 80% 50%),hsl(150 70% 45%))}
+.ed{margin-top:6px;border:0;background:none;color:var(--blue);font-size:14px;padding:6px 0;min-height:32px}
+td{padding:0}
+.c{width:84px;height:56px;border-radius:10px;border:0;font-weight:700;font-size:16px;position:relative;font-variant-numeric:tabular-nums}
+.c.none{background:var(--gray);border:1.5px dashed var(--line)}
+.c.rev{background:var(--blue);color:#fff}.c.fix{background:var(--org);color:#fff}
+.c.ok{background:light-dark(hsl(var(--h) 80% 86%),hsl(var(--h) 40% 27%));color:light-dark(hsl(var(--h) 60% 22%),hsl(var(--h) 70% 86%))}
+.c.na{background:light-dark(hsl(var(--h) 60% 95%),hsl(var(--h) 18% 19%));color:var(--mut)}
+.c .t{position:absolute;top:3px;right:4px;font-size:11px;background:rgba(255,255,255,.25);border-radius:4px;padding:0 4px;line-height:1.5}
+.c .r{position:absolute;bottom:2px;left:5px;font-size:11px;opacity:.9}
+td.nil{padding:30px;color:var(--mut);text-align:center}
+.foot{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:14px;color:var(--mut)}
+.foot b.b{color:var(--blue)}.foot b.o{color:var(--org)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+@media(max-width:600px){.who{width:150px;min-width:150px}.c{width:70px;height:50px;font-size:14px}h1{font-size:28px}}
+</style>
+<div class="gw"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<footer class="band foot" style="padding-top:14px">
+  <button class="btn" id="archBtn">顯示已封存學生</button>
+  <span id="legend"></span>
+  <span id="legend2"><i class="dot" style="background:var(--yel)"></i>修業最後一年　<i class="dot" style="background:var(--red)"></i>已逾修業年限　<i class="dot" style="background:var(--grn)"></i>論文完成</span>
+</footer>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(10,12,18,.45);display:grid;place-items:center;padding:16px;z-index:20}
+.ov[hidden]{display:none}
+.dlg{background:var(--card);border-radius:18px;width:min(560px,100%);max-height:90vh;overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dlg h3{margin:0 0 12px;font-size:22px}.dlg h3 span{display:block;font-size:15px;color:var(--mut);font-weight:500}
+.dlg h4{margin:20px 0 8px}
+.hist{list-style:none;margin:0 0 16px;padding:0;border-left:2px solid var(--line)}
+.hist li{padding:4px 0 8px 14px;position:relative}.hist li::before{content:"";position:absolute;left:-6px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--mut)}
+.hist .h-sub::before{background:var(--blue)}.hist .h-fix::before{background:var(--org)}.hist .h-ok::before{background:var(--grn)}
+.hist time{font-size:14px;color:var(--mut);margin-right:8px;font-variant-numeric:tabular-nums}.hist p{margin:2px 0 0;font-size:15px}
+.frm{display:grid;gap:12px}.frm label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+.frm input,.frm select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:16px;color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.acts span{flex:1}
+.ghost,.pri{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:15px}
+.pri{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700}
+.danger{color:var(--red)}.file{display:inline-flex!important;align-items:center;cursor:pointer;color:var(--ink)!important}
+.mse{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:340px;overflow:auto}
+.mse li{display:grid;grid-template-columns:28px 1fr 40px 40px 40px;gap:6px;align-items:center}
+.mse li span{color:var(--mut);font-size:13px;text-align:right}.mse button{min-height:40px;border:1px solid var(--line);background:var(--card);border-radius:8px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-size:15px;z-index:30;opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.on{opacity:1}
+</style>
+<div id="ov" class="ov" hidden><div class="dlg" role="dialog" aria-modal="true" id="dlg"></div></div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SRC=('<!DOCTYPE html>\n'+document.documentElement.outerHTML).replace(/(<html[^>]*?)\sdata-theme="[^"]*"/,'$1');
+const OPEN='<script id="data" type="application/json">',CLOSE='<\/script>';
+const K='progress-spectrum-v2';
+const pad=n=>String(n).padStart(2,'0');
+const fmt=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const TODAY=fmt(new Date());
+const pd=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const days=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+const md=s=>s?(+s.slice(5,7))+'/'+(+s.slice(8,10)):'';
+const NOW=new Date();const AY=NOW.getFullYear()-1911-(NOW.getMonth()<7?1:0);
+const SEM=AY+'-'+(NOW.getMonth()>=7||NOW.getMonth()===0?1:2);
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+const KIND={
+  thesis:{label:'指導學生論文',row:'學生',col:'里程碑',nameL:'學生姓名',yearL:'入學學年',yearPh:'入學年(如'+AY+')',num:true,gL:'組別',g:['資管組','醫資組'],tL:'身分',t:['一般生','在職生'],
+    q:'待我審閱',qEmpty:'目前沒有待審閱的繳交。',wait:'等',st:{rev:'待審',fix:'待改',ok:'已通過',na:'不適用'},
+    ev:{sub:'學生繳交',fix:'回覆：待修改',ok:'通過 / 定稿',na:'不適用（略過）'},ph:'例如：文獻回顧需補近五年研究',
+    legend:'格子顏色：<b class="b">藍＝待我審閱</b>、<b class="o">橘＝待學生修改</b>、彩色＝已通過（顯示定稿日）、「—」＝不適用、灰＝未開始；左下 R2＝第二輪。',
+    legend2:'<i class="dot" style="background:var(--yel)"></i>修業最後一年　<i class="dot" style="background:var(--red)"></i>已逾修業年限　<i class="dot" style="background:var(--grn)"></i>論文完成',
+    ms:['論文構想書','論文題目訂定','第一章草稿','第一章定稿','第二章大綱','2.1草稿','2.1定稿','2.2草稿','2.2定稿','2.3草稿','2.3定稿','2.4草稿','2.4定稿','第三章草稿','第三章定稿','Proposal合併','Proposal定稿','提案口試申請','提案口試通過','提案修正定稿','IRB送審','IRB通過','資料收集','資料分析','第四章草稿','第四章定稿','第五章草稿','第五章定稿','全文合併','全文定稿','論文比對','學位口試申請','學位口試通過','口試修正定稿','論文上傳']},
+  study:{label:'我的學習科目',row:'科目',col:'項目',nameL:'科目名稱',yearL:'學期',yearPh:'學期(如'+SEM+')',num:false,gL:'類別',g:['必修','選修','自學'],tL:'性質',t:['課程','研究方法','證照'],
+    q:'進行中',qEmpty:'目前沒有進行中的項目。',wait:'已',st:{rev:'進行中',fix:'待補強',ok:'完成',na:'不適用'},
+    ev:{sub:'開始 / 已繳交',fix:'需補強',ok:'完成',na:'不適用（略過）'},ph:'例如：第 3 週作業要重算',
+    legend:'格子顏色：<b class="b">藍＝進行中</b>、<b class="o">橘＝待補強</b>、彩色＝已完成（顯示完成日）、「—」＝不適用、灰＝未開始；左下 R2＝第二次繳交。',
+    legend2:'<i class="dot" style="background:var(--grn)"></i>科目全部完成',
+    ms:['課程大綱','第1–4週筆記','作業1','作業2','期中準備','期中考 / 報告','第10–14週筆記','作業3','作業4','期末報告草稿','期末報告定稿','期末考準備','期末考','成績確認']}
+};
+const newBoard=(kind,name)=>({id:uid('b'),kind,name:name||KIND[kind].label+'進度',maxYears:4,ms:KIND[kind].ms.map((n,i)=>({id:'m'+(i+1),n})),stu:[]});
+function blank(){const a=newBoard('thesis','指導學生論文進度'),b=newBoard('study','我的學習科目進度');return{v:2,savedAt:0,cur:a.id,boards:[a,b]}}
+
+let S0=null;try{S0=JSON.parse($('#data').textContent)}catch(e){}
+let L0=null;try{L0=JSON.parse(localStorage.getItem(K))}catch(e){}
+let S=S0&&Array.isArray(S0.boards)?S0:blank();
+if(L0&&Array.isArray(L0.boards)&&(L0.savedAt||0)>(S.savedAt||0))S=L0;
+let U=[],sortMode='new',showArch=false,ART=null,DL=null,timer=0,dirty=false;
+const B=()=>S.boards.find(b=>b.id===S.cur)||S.boards[0];
+const KD=()=>KIND[B().kind]||KIND.thesis;
+
+function stat(c){
+  if(!c||!c.ev||!c.ev.length)return{k:'none'};
+  const ev=c.ev,l=ev[ev.length-1],r=ev.filter(x=>x.t==='sub').length;
+  return{k:{sub:'rev',fix:'fix',ok:'ok',na:'na'}[l.t]||'none',d:l.d,r};
+}
+const prog=o=>{const ms=B().ms,n=ms.length;if(!n)return 0;let k=0;for(const m of ms){const x=stat(o.c[m.id]).k;if(x==='ok'||x==='na')k++}return k/n};
+const stage=o=>{let l='尚未開始';for(const m of B().ms)if(stat(o.c[m.id]).k==='ok')l=m.n;return l};
+function flag(o){if(prog(o)>=1)return['done','完成'];if(B().kind!=='thesis')return null;const y=AY-(+o.year)+1;if(!(+o.year))return null;if(y>B().maxYears)return['over','逾限'];if(y===B().maxYears)return['last','最後一年'];return null}
+const hue=i=>B().ms.length>1?Math.round(i/(B().ms.length-1)*275):0;
+
+function cell(o,m,h){
+  const kd=KD(),s=stat(o.c[m.id]),a=`data-s="${esc(o.id)}" data-m="${esc(m.id)}" style="--h:${h}"`,lbl=esc(o.name+' '+m.n);
+  if(s.k==='none')return`<td><button class="c none" ${a} aria-label="${lbl} 未開始"></button></td>`;
+  if(s.k==='na')return`<td><button class="c na" ${a} aria-label="${lbl} 不適用">—</button></td>`;
+  const t=s.k==='ok'?'':kd.st[s.k];
+  return`<td><button class="c ${s.k}" ${a} aria-label="${lbl} ${t||kd.st.ok} ${esc(s.d)}">${t?`<small class="t">${t}</small>`:''}${md(s.d)}${s.r>1?`<small class="r">R${s.r}</small>`:''}</button></td>`;
+}
+
+let formKind='';
+function syncForm(){
+  const kd=KD();if(formKind===B().kind)return;formKind=B().kind;
+  $('#an').placeholder=kd.nameL;$('#an').setAttribute('aria-label',kd.nameL);
+  const y=$('#ay');y.placeholder=kd.yearPh;y.setAttribute('aria-label',kd.yearL);y.inputMode=kd.num?'numeric':'text';y.value=kd.num?AY:SEM;
+  $('#ag').innerHTML=kd.g.map(x=>`<option>${esc(x)}</option>`).join('');$('#ag').setAttribute('aria-label',kd.gL);
+  $('#at').innerHTML=kd.t.map(x=>`<option>${esc(x)}</option>`).join('');$('#at').setAttribute('aria-label',kd.tL);
+  $('#addb').textContent='＋ 新增'+kd.row;
+}
+
+function render(){
+  const b=B(),kd=KD(),act=b.stu.filter(o=>!o.arch);
+  $('#tabs').innerHTML=S.boards.map(x=>`<button role="tab" data-b="${esc(x.id)}" aria-selected="${x.id===b.id}">${esc(x.name)}</button>`).join('')+'<button class="nb" id="newB">＋ 新增看板</button>';
+  $('#h1').textContent=b.name;
+  $('#nAct').textContent=act.length;
+  $('#nAvg').textContent=act.length?Math.round(act.reduce((a,o)=>a+prog(o),0)/act.length*100)+'%':'—';
+  $('#sub').textContent=b.kind==='thesis'?`${b.ms.length} 個里程碑・目前為 ${AY} 學年度・修業年限 ${b.maxYears} 年・點擊格子管理繳交與審閱`:`${b.ms.length} 個項目・目前為 ${SEM} 學期・點擊格子記錄進度`;
+  syncForm();
+  $('#qt').textContent=kd.q;
+  const q=[];for(const o of act)for(const m of b.ms){const s=stat(o.c[m.id]);if(s.k==='rev')q.push({o,m,d:days(s.d,TODAY)})}
+  q.sort((x,y)=>y.d-x.d);
+  $('#qn').textContent=q.length;
+  $('#queue').innerHTML=q.length?q.map(x=>`<button class="chip" data-s="${esc(x.o.id)}" data-m="${esc(x.m.id)}"><b>${esc(x.o.name)}</b>・${esc(x.m.n)}<em class="${x.d>=30?'hot':''}">${kd.wait} ${x.d} 天</em></button>`).join(''):`<p class="empty">${kd.qEmpty}</p>`;
+  $('#thead').innerHTML=`<tr><th class="corner">${kd.row} / ${kd.col}</th>${b.ms.map((m,i)=>`<th style="--h:${hue(i)}"><span class="vt">${esc(m.n)}</span><i></i><small>${i+1}</small></th>`).join('')}</tr>`;
+  const list=b.stu.filter(o=>showArch?o.arch:!o.arch).sort(sortMode==='prog'?(x,y)=>prog(y)-prog(x):(x,y)=>y.cr-x.cr);
+  $('#tbody').innerHTML=list.length?list.map(o=>{const f=flag(o),p=Math.round(prog(o)*100);
+    return`<tr class="${f?f[0]:''}"><th class="who"><div class="nm">${esc(o.name)}${f?`<span class="tag ${f[0]}">${f[1]}</span>`:''}</div><div class="meta">${esc(o.year)}${b.kind==='thesis'?'入學':''}・${esc(o.g)}・${esc(o.t)}</div><div class="meta">${esc(stage(o))}${p?`・<b>${p}%</b>`:''}</div><div class="pb"><span style="width:${p}%"></span></div><button class="ed" data-e="${esc(o.id)}">編輯 / 封存</button></th>${b.ms.map((m,i)=>cell(o,m,hue(i))).join('')}</tr>`}).join('')
+    :`<tr><td class="nil" colspan="${b.ms.length+1}">${showArch?`沒有封存的${kd.row}。`:`還沒有${kd.row}，從上方新增第一${kd.row==='學生'?'位':'個'}。`}</td></tr>`;
+  $('#archBtn').textContent=showArch?`回到追蹤中${kd.row}`:`顯示已封存${kd.row}（${b.stu.filter(o=>o.arch).length}）`;
+  $('#legend').innerHTML=kd.legend;$('#legend2').innerHTML=kd.legend2;
+  $('#undo').disabled=!U.length;
+  document.querySelectorAll('[data-sort]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.sort===sortMode));
+}
+
+const setStat=(t,lv)=>{$('#saveTx').textContent=t;$('#saveSt').dataset.st=lv||'wait'};
+let tt=0;const toast=t=>{const x=$('#toast');x.textContent=t;x.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>x.classList.remove('on'),2600)};
+function snap(){U.push(JSON.stringify(S));if(U.length>30)U.shift()}
+function commit(){S.savedAt=Date.now();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}render();queuePub()}
+function queuePub(){dirty=true;if(!ART){setStat('只存在這台裝置','local');return}setStat('等待儲存…','busy');clearTimeout(timer);if(!$('#ov').hidden)return;timer=setTimeout(pub,1500)}
+async function pub(){
+  if(!ART||!dirty||!$('#ov').hidden)return;dirty=false;setStat('儲存中…','busy');
+  const i=SRC.indexOf(OPEN),j=SRC.indexOf(CLOSE,i);
+  const html=SRC.slice(0,i+OPEN.length)+JSON.stringify(S).replace(/</g,'\\u003c')+SRC.slice(j);
+  try{await ART.publish(html)}catch(e){dirty=true;const c=e&&(e.code||e.message);if(c==='conflict')setStat('他處已更新，重新載入中','busy');else setStat((c==='not_writer'||c==='not_granted')?'唯讀：只存在這台裝置':'儲存失敗，只存在這台裝置','local')}
+}
+
+function show(h){$('#dlg').innerHTML=h;$('#ov').hidden=false;const f=$('#dlg input:not([type=date]):not([type=file]),#dlg select');if(f)f.focus()}
+function close(){$('#ov').hidden=true;if(dirty&&ART){clearTimeout(timer);timer=setTimeout(pub,600)}}
+
+function openCell(sid,mid){
+  const b=B(),kd=KD(),o=b.stu.find(x=>x.id===sid),m=b.ms.find(x=>x.id===mid);if(!o||!m)return;
+  const L=kd.ev;
+  const draw=()=>{
+    const c=o.c[mid]?.ev||[],s=stat(o.c[mid]),nx=s.k==='rev'?(b.kind==='study'?'ok':'fix'):'sub';
+    show(`<h3>${esc(o.name)}<span>${esc(m.n)}</span></h3>
+    <ol class="hist">${c.length?c.map(x=>`<li class="h-${esc(x.t)}"><time>${esc(x.d)}</time><b>${L[x.t]||esc(x.t)}</b>${x.n?`<p>${esc(x.n)}</p>`:''}</li>`).join(''):'<li class="empty">尚無紀錄</li>'}</ol>
+    <form id="ef" class="frm"><div class="row"><label>動作<select id="et">${Object.entries(L).map(([k,v])=>`<option value="${k}"${k===nx?' selected':''}>${v}</option>`).join('')}</select></label><label>日期<input id="edt" type="date" value="${TODAY}" required></label></div>
+    <label>備註（選填）<input id="en" placeholder="${esc(kd.ph)}"></label>
+    <div class="acts">${c.length?'<button type="button" id="del" class="ghost danger">刪除最後一筆</button>':''}<span></span><button type="button" class="ghost" data-x>關閉</button><button class="pri">新增紀錄</button></div></form>`);
+    $('#ef').onsubmit=ev=>{ev.preventDefault();const d=$('#edt').value;if(!d)return;snap();(o.c[mid]??={ev:[]}).ev.push({t:$('#et').value,d,n:$('#en').value.trim()});commit();draw()};
+    const del=$('#del');if(del)del.onclick=()=>{snap();o.c[mid].ev.pop();if(!o.c[mid].ev.length)delete o.c[mid];commit();draw()};
+  };draw();
+}
+
+function openStu(id){
+  const b=B(),kd=KD(),o=b.stu.find(x=>x.id===id);if(!o)return;
+  const gs=kd.g.includes(o.g)?kd.g:[...kd.g,o.g],ts=kd.t.includes(o.t)?kd.t:[...kd.t,o.t];
+  show(`<h3>編輯${kd.row}</h3><form id="sf" class="frm"><label>${kd.nameL}<input id="sn" value="${esc(o.name)}" required></label>
+  <div class="row"><label>${kd.yearL}<input id="sy" value="${esc(o.year)}" inputmode="${kd.num?'numeric':'text'}" required></label><label>${kd.gL}<select id="sg">${gs.map(g=>`<option${g===o.g?' selected':''}>${esc(g)}</option>`).join('')}</select></label><label>${kd.tL}<select id="stt">${ts.map(g=>`<option${g===o.t?' selected':''}>${esc(g)}</option>`).join('')}</select></label></div>
+  <div class="acts"><button type="button" id="sa" class="ghost">${o.arch?'取消封存':'封存'}</button>${o.arch?'<button type="button" id="sd" class="ghost danger">刪除</button>':''}<span></span><button type="button" class="ghost" data-x>取消</button><button class="pri">儲存</button></div></form>`);
+  $('#sf').onsubmit=e=>{e.preventDefault();const n=$('#sn').value.trim(),y=$('#sy').value.trim();if(!n||!y)return;snap();Object.assign(o,{name:n,year:kd.num?(+y||y):y,g:$('#sg').value,t:$('#stt').value});commit();close()};
+  $('#sa').onclick=()=>{snap();o.arch=!o.arch;commit();close();toast(o.arch?`已封存 ${o.name}`:`已恢復 ${o.name}`)};
+  const sd=$('#sd');if(sd)sd.onclick=()=>{if(sd.dataset.k){snap();b.stu=b.stu.filter(x=>x!==o);commit();close();toast('已刪除，可按「復原」還原')}else{sd.dataset.k=1;sd.textContent='再按一次確認刪除'}};
+}
+
+function openNewBoard(){
+  show(`<h3>新增看板</h3><form id="nf" class="frm"><label>看板類型<select id="nk"><option value="study">學習科目（科目 × 作業/考試）</option><option value="thesis">指導學生論文（學生 × 里程碑）</option></select></label>
+  <label>看板名稱<input id="nn" placeholder="例如：115-2 學期科目" required></label>
+  <div class="acts"><span></span><button type="button" class="ghost" data-x>取消</button><button class="pri">建立</button></div></form>`);
+  $('#nf').onsubmit=e=>{e.preventDefault();const n=$('#nn').value.trim();if(!n)return;snap();const nb=newBoard($('#nk').value,n);S.boards.push(nb);S.cur=nb.id;showArch=false;commit();close();toast('已建立看板：'+n)};
+}
+
+function openSet(){
+  const b=B(),kd=KD();let ms=b.ms.map(m=>({...m})),my=b.maxYears,nm=b.name;
+  const sync=()=>{document.querySelectorAll('.mse input').forEach(x=>{ms[+x.dataset.i].n=x.value});const y=$('#my');if(y)my=+y.value||my;nm=$('#bn').value};
+  const draw=()=>{
+    show(`<h3>看板設定<span>${esc(kd.label)}類型</span></h3><form id="mf" class="frm"><label>看板名稱<input id="bn" value="${esc(nm)}"></label>
+    ${b.kind==='thesis'?`<label>修業年限（年，用來標示最後一年與逾限）<input id="my" type="number" min="1" max="10" value="${my}"></label>`:''}
+    <label style="margin-bottom:-6px">${kd.col}（可改名、排序、刪除）</label>
+    <ol class="mse">${ms.map((m,i)=>`<li><span>${i+1}</span><input data-i="${i}" value="${esc(m.n)}" aria-label="第 ${i+1} 個${kd.col}"><button type="button" data-up="${i}" aria-label="上移">↑</button><button type="button" data-dn="${i}" aria-label="下移">↓</button><button type="button" data-rm="${i}" aria-label="刪除">✕</button></li>`).join('')}</ol>
+    <button type="button" id="madd" class="ghost">＋ 新增${kd.col}</button>
+    <div class="acts"><span></span><button type="button" class="ghost" data-x>取消</button><button class="pri">儲存設定</button></div></form>
+    <h4>資料與備份</h4><div class="acts"><button type="button" id="bx" class="ghost">下載 JSON 備份（全部看板）</button><label class="ghost file">匯入 JSON<input id="bi" type="file" accept=".json,application/json" hidden></label></div>
+    <div class="acts" style="margin-top:8px"><button type="button" id="clr" class="ghost danger">清空此看板的${kd.row}</button>${S.boards.length>1?'<button type="button" id="bdel" class="ghost danger">刪除此看板</button>':''}</div>`);
+    $('#mf').onsubmit=e=>{e.preventDefault();sync();const v=ms.filter(m=>m.n.trim());if(!v.length)return;snap();b.ms=v.map(m=>({id:m.id,n:m.n.trim()}));b.maxYears=my;b.name=nm.trim()||b.name;commit();close();toast('設定已更新')};
+    $('.mse').onclick=e=>{const t=e.target.closest('button');if(!t)return;sync();const d=t.dataset;
+      if(d.up&&+d.up>0){const i=+d.up;[ms[i-1],ms[i]]=[ms[i],ms[i-1]]}
+      else if(d.dn&&+d.dn<ms.length-1){const i=+d.dn;[ms[i+1],ms[i]]=[ms[i],ms[i+1]]}
+      else if(d.rm)ms.splice(+d.rm,1);draw()};
+    $('#madd').onclick=()=>{sync();ms.push({id:uid('m'),n:'新'+kd.col});draw();const ins=document.querySelectorAll('.mse input');ins[ins.length-1].select()};
+    $('#bx').onclick=()=>saveFile('進度光譜備份_'+TODAY+'.json',new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),null);
+    $('#bi').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const o=JSON.parse(t);
+      if(Array.isArray(o.boards)){snap();S=o}else if(Array.isArray(o.ms)&&Array.isArray(o.stu)){snap();Object.assign(b,{ms:o.ms,stu:o.stu,maxYears:o.maxYears||b.maxYears})}else throw 0;commit();close();toast('已匯入備份')}).catch(()=>toast('檔案格式不正確'))};
+    const two=(el,fn)=>{if(el)el.onclick=()=>{if(el.dataset.k){fn()}else{el.dataset.k=1;el.textContent='再按一次確認'}}};
+    two($('#clr'),()=>{snap();b.stu=[];commit();close();toast('已清空，可按「復原」還原')});
+    two($('#bdel'),()=>{snap();S.boards=S.boards.filter(x=>x!==b);S.cur=S.boards[0].id;commit();close();toast('已刪除看板，可按「復原」還原')});
+  };draw();
+}
+
+async function saveFile(fn,blob,rows){
+  if(DL){try{await DL.save({filename:fn,data:blob});toast('已匯出 '+fn)}catch(e){toast('下載未完成')}return}
+  if(!window.claude){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('已匯出 '+fn);return}
+  const txt=rows?rows.map(r=>r.join('\t')).join('\n'):await blob.text();
+  try{await navigator.clipboard.writeText(txt);toast('此檢視無法下載，內容已複製，可直接貼到 Excel')}catch(e){toast('此檢視無法下載或複製')}
+}
+function exportX(){
+  const b=B(),kd=KD(),L=kd.st;
+  const rows=[[kd.row,kd.yearL,kd.gL,kd.tL,'目前階段','進度',...b.ms.map(m=>m.n)],...b.stu.filter(o=>!o.arch).map(o=>[o.name,o.year,o.g,o.t,stage(o),Math.round(prog(o)*100)+'%',...b.ms.map(m=>{const s=stat(o.c[m.id]);return s.k==='none'?'':L[s.k]+' '+s.d+(s.r>1?' R'+s.r:'')})])];
+  const fn=(b.name.replace(/[\\/:*?"<>|]/g,'')||'進度')+'_'+TODAY;
+  if(window.XLSX){const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:i<6?12:14}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'進度');
+    saveFile(fn+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),rows)}
+  else{const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');saveFile(fn+'.csv',new Blob([csv],{type:'text/csv'}),rows)}
+}
+
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-x]')||e.target===$('#ov')){close();return}
+  const tb=e.target.closest('[data-b]');if(tb){S.cur=tb.dataset.b;showArch=false;try{localStorage.setItem(K,JSON.stringify(S))}catch(x){}render();return}
+  if(e.target.closest('#newB')){openNewBoard();return}
+  const c=e.target.closest('[data-s][data-m]');if(c){openCell(c.dataset.s,c.dataset.m);return}
+  const ed=e.target.closest('[data-e]');if(ed){openStu(ed.dataset.e);return}
+  const so=e.target.closest('[data-sort]');if(so){sortMode=so.dataset.sort;render()}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ov').hidden)close()});
+$('#addf').onsubmit=e=>{e.preventDefault();const kd=KD(),n=$('#an').value.trim(),y=$('#ay').value.trim();if(!n){$('#an').focus();return}if(!y){$('#ay').focus();return}
+  snap();B().stu.push({id:uid('s'),name:n,year:kd.num?(+y||y):y,g:$('#ag').value,t:$('#at').value,arch:false,c:{},cr:Date.now()});$('#an').value='';showArch=false;commit();toast('已新增 '+n)};
+$('#undo').onclick=()=>{if(!U.length)return;S=JSON.parse(U.pop());formKind='';commit();toast('已復原上一步')};
+$('#archBtn').onclick=()=>{showArch=!showArch;render()};
+$('#set').onclick=openSet;
+$('#xls').onclick=exportX;
+
+render();
+const LOCALNEWER=S===L0;
+if(window.claude&&claude.use){
+  claude.use('artifact').then(a=>{ART=a;if(!a)setStat('只存在這台裝置','local');else if(LOCALNEWER)setStat('本機有未同步的變更，下次編輯時一併儲存','busy');else setStat('已同步','ok')});
+  claude.use('downloads').then(d=>{DL=d});
+}else setStat('只存在這台裝置','local');
+}
+</script>
+</body>
+</html>
